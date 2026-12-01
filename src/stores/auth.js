@@ -9,6 +9,7 @@ export const useAuthStore = defineStore('auth', {
   }),
   getters: {
     isAuthenticated: (state) => !!state.user,
+    homepage: (state) => state.user?.homepage || '/dashboard',
   },
   actions: {
     clearSession() {

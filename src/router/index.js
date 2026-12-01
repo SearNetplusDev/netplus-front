@@ -66,6 +66,9 @@ export default defineRouter(function (/* { store, ssrContext } */) {
   //  Indica si ya validamos la sesión contra el servidor en esta carga de la app
   let sessionVerified = false
 
+  //  Rutas que solo tienen sentido para usuarios sin sesión
+  const guestPaths = ['/login', '/']
+
   Router.beforeEach(async (to, from, next) => {
     const auth = useAuthStore()
     let isLoggedIn = auth.isAuthenticated
@@ -78,7 +81,8 @@ export default defineRouter(function (/* { store, ssrContext } */) {
       isLoggedIn = auth.isAuthenticated
     }
 
-    if (to.path === '/login' && isLoggedIn) return next('/dashboard')
+    //  Usuario con sesión que intenta ir a login o a la raíz: enviarlo a su home
+    if (guestPaths.includes(to.path) && isLoggedIn) return next(auth.homepage)
 
     if (to.meta.requiresAuth && !isLoggedIn) return next('/login')
 
@@ -100,7 +104,11 @@ export default defineRouter(function (/* { store, ssrContext } */) {
           avatar: '/images/logos/iso_wth.png',
           actions: [{ icon: 'close', color: 'white' }],
         })
-        return next('/dashboard')
+
+        //  Evitar bucle: si ya intenta entrar a su home y tampoco tiene permiso, no redirigir
+        if (to.path === auth.homepage) return next(false)
+
+        return next(auth.homepage)
       }
     }
 

@@ -31,12 +31,13 @@ const login = async () => {
     })
 
     if (success) {
-      await router.push('/dashboard')
+      await router.push(auth.homepage)
     } else {
       console.error('Credenciales incorrectas o Usuario inactivo')
     }
   } catch (error) {
     showNotification('Error', `${error.response?.data?.message}`, 'red-10')
+  } finally {
     loading.value = false
   }
 }
