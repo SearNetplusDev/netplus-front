@@ -27,11 +27,21 @@ const availableOperators = () => [
   { title: 'Entre', name: 'between', parent: ['numeric'], component: 'double' },
   { title: 'Contiene', name: 'contains', parent: ['string'], component: 'single' },
   { title: 'En el pasado', name: 'in_the_past', parent: ['datetime'], component: 'datetime_1' },
-  { title: 'En el periodo', name: 'in_the_peroid', parent: ['datetime'], component: 'datetime_2' },
+  { title: 'En el periodo', name: 'in_the_period', parent: ['datetime'], component: 'datetime_2' },
   { title: 'Igual a', name: 'equal_to', parent: ['date'], component: 'date' },
   { title: 'Entre', name: 'between', parent: ['date'], component: 'date_double' },
   { title: 'Igual a', name: 'equal_to', parent: ['options'], component: 'options' },
 ]
+
+// Operador por defecto según el tipo de columna (se busca por nombre, no por índice)
+const defaultOperatorByType = {
+  numeric: 'equal_to',
+  string: 'contains',
+  datetime: 'in_the_past',
+  date: 'equal_to',
+  options: 'equal_to',
+}
+
 watch(dateQuery, (newVal) => {
   if (newVal && filterCandidates.value.length > 0) {
     const activeFilterIndex = filterCandidates.value.findIndex(
@@ -123,6 +133,8 @@ const resetFilter = () => {
   applyChange()
 }
 const getTitle = (item) => {
+  // Un filtro recién creado aún no tiene columna seleccionada (columnData === '')
+  if (!item) return ''
   try {
     return JSON.parse(item).title || ''
   } catch (e) {
@@ -138,17 +150,10 @@ const selectColumn = (i) => {
   const columnObj = JSON.parse(filterCandidates.value[i].columnData)
   filterCandidates.value[i].column = columnObj
   const type = columnObj.type
-  const operators = availableOperators()
-  const defaultOperators = {
-    numeric: 4,
-    string: 5,
-    datetime: 6,
-    counter: 14,
-    date: 8,
-    options: 10,
-  }
 
-  const op = operators[defaultOperators[type]]
+  const op = availableOperators().find(
+    (o) => o.name === defaultOperatorByType[type] && o.parent.includes(type),
+  )
   if (op) {
     filterCandidates.value[i].operator = op
     filterCandidates.value[i].operatorData = JSON.stringify(op)
@@ -190,7 +195,7 @@ onMounted(() => {
 
 <template>
   <div class="q-pa-xs filter-component" style="border-radius: 20px">
-    <!-- Botones superiores - IGUAL que antes -->
+    <!-- Botones superiores -->
     <div class="q-pa-sm fit row justify-end items-center">
       <div class="col-auto">
         <q-btn-group flat>
@@ -235,7 +240,7 @@ onMounted(() => {
       </div>
     </div>
 
-    <!-- Filtros - CON TODOS LOS TEMPLATES ORIGINALES -->
+    <!-- Filtros -->
     <div
       class="q-ma-xs-sm q-ma-sm-sm q-ma-md q-ma-lg-md"
       v-for="(f, i) in filterCandidates"
@@ -245,7 +250,7 @@ onMounted(() => {
         <!-- Contenedor principal del filtro -->
         <div class="col">
           <div class="row items-start">
-            <!-- Select filter column - CON TODO EL TEMPLATE ORIGINAL -->
+            <!-- Select filter column   -->
             <div class="col-xs-12 col-sm-12 col-md-4 col-lg-4 q-pa-none q-ma-none">
               <div class="row">
                 <div class="col-7 q-pl-xs center q-px-md">
@@ -260,7 +265,7 @@ onMounted(() => {
                     transition-hide="flip-down"
                     options-selected-class="text-deep-orange"
                   >
-                    <!-- TEMPLATE ORIGINAL para las opciones -->
+                    <!-- TEMPLATE para las opciones -->
                     <template v-slot:option="{ opt }">
                       <q-expansion-item
                         expand-separator
@@ -287,14 +292,14 @@ onMounted(() => {
                       </q-expansion-item>
                     </template>
 
-                    <!-- TEMPLATE ORIGINAL para el selected -->
+                    <!-- TEMPLATE para el selected -->
                     <template v-slot:selected>
                       {{ getTitle(filterCandidates[i].columnData) }}
                     </template>
                   </q-select>
                 </div>
 
-                <!-- Filter Operator - CON SU ESTRUCTURA ORIGINAL -->
+                <!-- Filter Operator    -->
                 <div class="q-pl-xs center q-px-md col-5" v-if="f.column">
                   <q-select
                     dark
@@ -313,7 +318,7 @@ onMounted(() => {
               </div>
             </div>
 
-            <!-- Inputs de búsqueda - CON TODA LA LÓGICA ORIGINAL -->
+            <!-- Inputs de búsqueda   -->
             <div class="col-xs-10 col-sm-10 col-md-7 center q-pa-none q-ma-none">
               <div class="row q-pa-none" v-if="f.column && f.operator">
                 <!-- Búsqueda simple -->
@@ -427,14 +432,12 @@ onMounted(() => {
   </div>
 </template>
 
-<style scoped>
-.delete-button-container {
-  transform: translateY(12px); /* Ajusta este valor */
-}
+<style scoped lang="sass">
+.delete-button-container
+  transform: translateY(12px)
 
-@media (max-width: 599px) {
-  .delete-button-container {
-    transform: translateY(0);
-  }
-}
+
+@media (max-width: 599px)
+  .delete-button-container
+    transform: translateY(0)
 </style>
