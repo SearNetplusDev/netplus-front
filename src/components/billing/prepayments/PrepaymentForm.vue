@@ -5,63 +5,100 @@ import { getSupportData } from 'src/utils/composables/getData.js'
 import { useNotifications } from 'src/utils/notification.js'
 import { useLoading } from 'src/utils/loader.js'
 import { useFields } from 'src/utils/composables/useFields.js'
-import { useFieldFilters } from 'src/utils/composables/operations/useFieldFilters.js'
 import {
   resetFieldErrors,
   handleSubmissionError,
   buildFormData,
 } from 'src/utils/composables/useFormHandler.js'
 import { useDateFormatter } from 'src/utils/composables/useDateFormatter.js'
+import { useFieldFilters } from 'src/utils/composables/operations/useFieldFilters.js'
+
+/**
+ * CONSTANTES
+ */
+const MONEY_INPUT_FIELDS = ['amount']
+const uri = 'api/v1/billing/prepayments/'
 
 const { showLoading, hideLoading } = useLoading()
 const { showNotification } = useNotifications()
-const { validationRules, createField, createToggle } = useFields()
+const { createField, createToggle, validationRules } = useFields()
 const { formatLongDate } = useDateFormatter()
 const props = defineProps({
   prepayment: { type: Number, required: true },
   client: { type: Number, required: true },
   visible: { type: Boolean, required: true },
 })
-const uri = 'api/v1/billing/prepayments/'
 const emit = defineEmits(['hide'])
 const states = reactive({
   isVisible: props.visible,
   loading: false,
-  title: `Registrar abono`,
+  title: 'Registrar abono',
 })
+
+/**
+ * HELPERS DE DINERO
+ */
+const formatMoney = (val) => {
+  if (val === null || val === undefined || val === '') return val
+  const num = Number(String(val).replace(/[,\s$]/g, ''))
+  return Number.isFinite(num) && num >= 0 ? num.toFixed(2) : val
+}
+
+/**
+ * CAMPOS
+ */
+const amountRules = [
+  validationRules.text_required,
+  (val) => /^\d{1,4}(\.\d{1,2})?$/.test(String(val ?? '').trim()) || 'Formato inválido',
+]
 const fields = reactive({
-  amount: createField(
-    'Cantidad a abonar',
-    'text',
-    [validationRules.text_required, validationRules.money_two_decimal],
+  amount: createField('Cantidad a abonar', 'text', amountRules),
+  payment_method: createField(
+    'Método de pago',
+    'select',
+    [validationRules.select_required],
     false,
-    '####.##',
+    '',
+    {
+      options: [],
+    },
   ),
-  payment_method: createField('Método de pago', 'select', [validationRules.select_required]),
-  comments: createField('Comentarios', 'textarea', [validationRules.text_required]),
+  comments: createField('Observaciones', 'textarea', []),
   status: createToggle('Estado'),
 })
-const external = reactive({
-  methods: [],
-})
 const { normalFields, textAreaFields } = useFieldFilters(fields)
-const getInitialData = async () => {
-  const [methods] = await Promise.all([getSupportData('/api/v1/general/billing/payment-methods')])
-  external.methods = methods
 
-  if (props.prepayment > 0) {
-    await getData()
+const onFieldBlur = (key) => {
+  if (MONEY_INPUT_FIELDS.includes(key)) {
+    fields[key].data = formatMoney(fields[key].data)
+  }
+}
+
+/**
+ * DATOS
+ */
+const loadSelectsData = async () => {
+  try {
+    const methods = await getSupportData('/api/v1/general/billing/payment-methods')
+    fields.payment_method.options = methods.map((itm) => ({ label: itm.name, value: itm.id }))
+  } catch (err) {
+    showNotification(
+      'Error',
+      err.response?.data?.message ?? err.message ?? 'Error inesperado',
+      'red-10',
+    )
   }
 }
 const getData = async () => {
-  states.loading = true
-  showLoading()
   try {
-    const { data } = await api.post(`${uri}data`, { prepayment: props.prepayment, _method: 'POST' })
+    const { data } = await api.post(`${uri}data`, {
+      prepayment: props.prepayment,
+      _method: 'POST',
+    })
 
     if (data.prepayment) {
       let item = data.prepayment
-      fields.amount.data = item.amount
+      fields.amount.data = formatMoney(item.amount)
       fields.payment_method.data = item.payment_method_id
       fields.comments.data = item.comments
       fields.status.data = item.status_id
@@ -73,6 +110,16 @@ const getData = async () => {
       err.response?.data?.message ?? err.message ?? 'Error inesperado',
       'red-10',
     )
+  }
+}
+const getInitialData = async () => {
+  states.loading = true
+  showLoading()
+  try {
+    await loadSelectsData()
+    if (props.prepayment > 0) {
+      await getData()
+    }
   } finally {
     setTimeout(() => {
       states.loading = false
@@ -84,6 +131,7 @@ const sendData = async () => {
   states.loading = true
   showLoading()
   resetFieldErrors(fields)
+  fields.amount.data = formatMoney(fields.amount.data)
   let request = props.prepayment > 0 ? `${uri}${props.prepayment}` : uri
   let method = props.prepayment > 0 ? 'PUT' : 'POST'
   let params = buildFormData(fields, { _method: method, client: props.client })
@@ -110,9 +158,7 @@ const sendData = async () => {
     }, 150)
   }
 }
-onMounted(async () => {
-  await getInitialData()
-})
+onMounted(getInitialData)
 </script>
 
 <template>
@@ -152,8 +198,6 @@ onMounted(async () => {
                   outlined
                   clearable
                   lazy-rules
-                  fill-mask="0"
-                  reverse-fill-mask
                   v-if="!states.loading"
                   :label="field.label"
                   :rules="field.rules"
@@ -161,6 +205,7 @@ onMounted(async () => {
                   :error-message="field['error-message']"
                   :disable="field.disabled"
                   :mask="field.mask"
+                  @blur="onFieldBlur(index)"
                 />
               </template>
 
@@ -182,9 +227,7 @@ onMounted(async () => {
                   :rules="field.rules"
                   :error="field.error"
                   :error-message="field['error-message']"
-                  :options="external.methods"
-                  :option-value="(opt) => opt.id"
-                  :option-label="(opt) => opt.name"
+                  :options="field.options"
                 />
               </template>
 
