@@ -1,6 +1,7 @@
 <script setup>
 import { reactive, onMounted } from 'vue'
 import { api } from 'src/utils/api.js'
+import { useAuthStore } from 'stores/auth.js'
 import { useNotifications } from 'src/utils/notification.js'
 import { useLoading } from 'src/utils/loader.js'
 import { useClipboard } from 'src/utils/clipboard.js'
@@ -9,6 +10,7 @@ import FooterComponent from 'components/base/widgets/FooterComponent.vue'
 import PDFDialog from 'components/base/widgets/PDFDialog.vue'
 import ExtensionDialog from 'components/billing/invoices/extensions/ExtensionDialog.vue'
 
+const user = useAuthStore()
 const { showNotification } = useNotifications()
 const { showLoading, hideLoading } = useLoading()
 const { copy } = useClipboard()
@@ -95,30 +97,30 @@ const resetDialogState = () => {
   uiStates.currentInvoice = 0
   uiStates.pdfUri = ''
 }
-// const recalculate = async (id) => {
-//   showLoading()
-//   uiStates.loading = true
-//   try {
-//     const { data } = await api.post(`${url}recalculate`, { invoice_id: id, _method: 'POST' })
-//     if (data.success) {
-//       showNotification('Éxito', 'Recalculo realizado.', 'blue-grey-10')
-//       await getData()
-//     } else {
-//       showNotification('Error', 'Algo salió mal', 'red-10')
-//     }
-//   } catch (err) {
-//     showNotification(
-//       'Error',
-//       err.response?.data?.message ?? err.message ?? 'Error inesperado',
-//       'red-10',
-//     )
-//   } finally {
-//     setTimeout(() => {
-//       hideLoading()
-//       uiStates.loading = false
-//     }, 150)
-//   }
-// }
+const recalculate = async (id) => {
+  showLoading()
+  uiStates.loading = true
+  try {
+    const { data } = await api.post(`${url}recalculate`, { invoice_id: id, _method: 'POST' })
+    if (data.success) {
+      showNotification('Éxito', 'Recalculo realizado.', 'blue-grey-10')
+      await getData()
+    } else {
+      showNotification('Error', 'Algo salió mal', 'red-10')
+    }
+  } catch (err) {
+    showNotification(
+      'Error',
+      err.response?.data?.message ?? err.message ?? 'Error inesperado',
+      'red-10',
+    )
+  } finally {
+    setTimeout(() => {
+      hideLoading()
+      uiStates.loading = false
+    }, 150)
+  }
+}
 onMounted(async () => {
   if (props.id > 0) await getData()
 })
@@ -249,7 +251,16 @@ onMounted(async () => {
                             </q-item-section>
                           </q-item>
 
-                          <q-item clickable v-close-popup @click="extension(props.row.id)">
+                          <q-item
+                            clickable
+                            v-close-popup
+                            @click="extension(props.row.id)"
+                            v-if="
+                              (user.user.roles[0] === 'Root' &&
+                                props.row.financial_status?.id === 2) ||
+                              props.row.financial_status?.id === 4
+                            "
+                          >
                             <q-item-section>
                               <q-item-label>Extensión</q-item-label>
                             </q-item-section>
@@ -258,14 +269,21 @@ onMounted(async () => {
                             </q-item-section>
                           </q-item>
 
-                          <!--                          <q-item clickable v-close-popup @click="recalculate(props.row.id)">-->
-                          <!--                            <q-item-section>-->
-                          <!--                              <q-item-label>Recalcular</q-item-label>-->
-                          <!--                            </q-item-section>-->
-                          <!--                            <q-item-section avatar>-->
-                          <!--                              <q-avatar icon="mdi-file-refresh" text-color="white" />-->
-                          <!--                            </q-item-section>-->
-                          <!--                          </q-item>-->
+                          <q-item
+                            clickable
+                            v-close-popup
+                            @click="recalculate(props.row.id)"
+                            v-if="
+                              user.user.roles[0] === 'Root' && props.row.financial_status?.id !== 3
+                            "
+                          >
+                            <q-item-section>
+                              <q-item-label>Recalcular</q-item-label>
+                            </q-item-section>
+                            <q-item-section avatar>
+                              <q-avatar icon="mdi-file-refresh" text-color="white" />
+                            </q-item-section>
+                          </q-item>
                         </q-list>
                       </q-btn-dropdown>
                     </q-td>
