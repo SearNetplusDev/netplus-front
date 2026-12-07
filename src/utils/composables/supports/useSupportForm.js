@@ -14,7 +14,7 @@ import {
   external,
 } from './useSupportConstants.js'
 import { loaders, loadDataForEdit } from './useSupportLoaders.js'
-import { createFieldsForType } from './useSupportFields.js'
+import { createFieldsForType, clientLabel } from './useSupportFields.js'
 
 const { showNotification } = useNotify()
 const { showLoading, hideLoading } = useLoading()
@@ -30,10 +30,15 @@ export const useSupportForm = (fields, uiStates, props) => {
   let isLoadingExistingData = false
   let isApplyingAddress = false
 
-  const toggleLoading = (loading, title) => {
+  const toggleLoading = (loading) => {
     uiStates.loading = loading
-    if (title) uiStates.title = title
     loading ? showLoading() : setTimeout(hideLoading, 250)
+  }
+
+  // Título del dialog: "Modificar Soporte · <ticket> · <cliente>"
+  const setSupportTitle = (support) => {
+    const parts = [support?.ticket_number, clientLabel(support?.client)].filter(Boolean)
+    uiStates.title = ['Modificar Soporte', ...parts].join(' - ')
   }
 
   // ---------------------------------------------------------------
@@ -208,7 +213,7 @@ export const useSupportForm = (fields, uiStates, props) => {
   const getData = async () => {
     if (props.id <= 0) return
 
-    toggleLoading(true, 'Obteniendo datos, espera un momento...')
+    toggleLoading(true)
     try {
       const { data } = await api.post('/api/v1/supports/edit', { id: props.id })
 
@@ -222,7 +227,7 @@ export const useSupportForm = (fields, uiStates, props) => {
         external.filtered_client = [data.support.client]
       }
 
-      uiStates.title = 'Modificar Soporte'
+      setSupportTitle(data.support)
     } catch (err) {
       showNotification('Error', err.response?.data?.message || 'Error al cargar datos', 'red-10')
     } finally {
@@ -231,7 +236,7 @@ export const useSupportForm = (fields, uiStates, props) => {
   }
 
   const sendData = async () => {
-    toggleLoading(true, 'Procesando datos, espera un momento...')
+    toggleLoading(true)
     try {
       resetFieldErrors(fields)
       const isUpdate = props.id > 0
@@ -242,8 +247,8 @@ export const useSupportForm = (fields, uiStates, props) => {
         // El cliente de la respuesta mantiene visible el label del select
         if (data.support?.client) external.filtered_client = [data.support.client]
 
+        setSupportTitle(data.support)
         showNotification('Exito', 'Registro almacenado correctamente', 'blue-grey-10')
-        uiStates.title = 'Modificar Soporte'
       } else {
         showNotification('Error', 'Verifica la información ingresada', 'teal-10')
       }

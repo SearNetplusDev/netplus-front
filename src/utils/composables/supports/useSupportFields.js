@@ -41,7 +41,7 @@ export const FIELDS_BY_TYPE = {
 }
 
 // Nombre completo del cliente (el soporte devuelve name y surname por separado)
-const clientLabel = (client) => [client?.name, client?.surname].filter(Boolean).join(' ')
+export const clientLabel = (client) => [client?.name, client?.surname].filter(Boolean).join(' ')
 
 // Helpers para definir campos de forma compacta
 const select = (label, options, required = true) => ({ label, type: 'select', required, options })
