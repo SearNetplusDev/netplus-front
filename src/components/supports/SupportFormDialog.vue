@@ -1,8 +1,9 @@
 <script setup>
 import { reactive, onMounted } from 'vue'
 import { useNotifications } from 'src/utils/notification.js'
-import { SUPPORT_TYPES, useSupportFields } from 'src/utils/composables/supports/useSupportFields.js'
-import { external, loadInitialData } from 'src/utils/composables/supports/useSupportLoaders.js'
+import { SUPPORT_TYPES } from 'src/utils/composables/supports/useSupportConstants.js'
+import { useSupportFields } from 'src/utils/composables/supports/useSupportFields.js'
+import { loadInitialData } from 'src/utils/composables/supports/useSupportLoaders.js'
 import { useSupportForm } from 'src/utils/composables/supports/useSupportForm.js'
 import { useSupportUtils } from 'src/utils/composables/supports/useSupportUtils.js'
 import LocaleEs from 'src/utils/composables/localeEs.js'
@@ -25,7 +26,13 @@ const { showNotification } = useNotifications()
 const { fields } = useSupportFields()
 const { getData, sendData, selectClient, setupWatchers, toggleLoading, presetForCreate } =
   useSupportForm(fields, uiStates, props)
-const { regularFields, textAreaFields, selectOptions } = useSupportUtils(fields)
+const { regularFields, textAreaFields } = useSupportUtils(fields)
+
+const defaultOptionLabel = (opt) => opt.name
+
+// Solo los select-filter escuchan el evento filter (si se enlaza en todos,
+// cada select que se abre dispara selectClient y vacía la lista de clientes)
+const filterListeners = (field) => (field.type === 'select-filter' ? { filter: selectClient } : {})
 
 onMounted(async () => {
   toggleLoading(true, 'Cargando...')
@@ -85,9 +92,10 @@ onMounted(async () => {
                   v-for="[index, field] in regularFields"
                   :key="index"
                 >
-                  <!-- Render Select Inputs   -->
-                  <template v-if="field.type === 'select'">
+                  <template v-if="!uiStates.loading">
+                    <!-- Select / Select con filtro: las opciones vienen del propio campo -->
                     <q-select
+                      v-if="field.type === 'select' || field.type === 'select-filter'"
                       v-model="field.data"
                       dense
                       dark
@@ -96,59 +104,30 @@ onMounted(async () => {
                       color="white"
                       emit-value
                       map-options
+                      lazy-rules
                       transition-show="jump-up"
                       transition-hide="jump-down"
-                      lazy-rules
-                      v-if="!uiStates.loading"
-                      :label="field.label"
-                      :rules="field.rules"
-                      :error="field.error"
-                      :error-message="field['error-message']"
-                      :options="selectOptions(index)"
-                      :option-value="(opt) => opt.id"
-                      :option-label="(opt) => opt.name"
-                      :disable="field.disabled"
-                    />
-                  </template>
-
-                  <!--    Render Select Filter   -->
-                  <template v-if="field.type === 'select-filter'">
-                    <q-select
-                      v-model="field.data"
-                      dense
-                      dark
-                      outlined
-                      clearable
-                      color="white"
-                      emit-value
-                      map-options
-                      transition-show="jump-up"
-                      transition-hide="jump-down"
-                      lazy-rules
-                      use-input
                       input-debounce="0"
-                      v-if="!uiStates.loading"
+                      :use-input="field.type === 'select-filter'"
                       :label="field.label"
                       :rules="field.rules"
                       :error="field.error"
                       :error-message="field['error-message']"
-                      :options="external.filtered_client"
+                      :options="field.options?.() ?? []"
                       :option-value="(opt) => opt.id"
-                      :option-label="(opt) => opt.name"
-                      @filter="selectClient"
+                      :option-label="field.optionLabel ?? defaultOptionLabel"
                       :disable="field.disabled"
+                      v-on="filterListeners(field)"
                     />
-                  </template>
 
-                  <!--    Render Input Date   -->
-                  <template v-if="field.type === 'date'">
+                    <!-- Fecha -->
                     <q-input
+                      v-else-if="field.type === 'date'"
+                      v-model="field.data"
                       dark
                       dense
                       outlined
                       clearable
-                      v-model="field.data"
-                      v-if="!uiStates.loading"
                       :rules="field.rules"
                       :label="field.label"
                       :error="field.error"
@@ -157,7 +136,7 @@ onMounted(async () => {
                     >
                       <template v-slot:append>
                         <q-icon name="event" class="cursor-pointer">
-                          <q-popup-proxy cover transiton-show="scale" transition-hide="scale">
+                          <q-popup-proxy cover transition-show="scale" transition-hide="scale">
                             <q-date
                               v-model="field.data"
                               mask="YYYY-MM-DD"
@@ -174,13 +153,7 @@ onMounted(async () => {
                     </q-input>
                   </template>
 
-                  <q-skeleton
-                    class="q-my-xs"
-                    dark
-                    type="QInput"
-                    animation="fade"
-                    v-if="uiStates.loading"
-                  />
+                  <q-skeleton v-else class="q-my-xs" dark type="QInput" animation="fade" />
                 </div>
               </div>
 
@@ -192,6 +165,7 @@ onMounted(async () => {
                   :key="`textarea-${index}`"
                 >
                   <q-input
+                    v-if="!uiStates.loading"
                     v-model="field.data"
                     dark
                     dense
@@ -200,7 +174,6 @@ onMounted(async () => {
                     type="textarea"
                     rows="4"
                     color="white"
-                    v-if="!uiStates.loading"
                     :label="field.label"
                     :rules="field.rules"
                     :error="field.error"
@@ -210,7 +183,6 @@ onMounted(async () => {
                 </div>
               </div>
             </q-card-section>
-            <!--    End Input Content -->
           </q-card>
         </q-page>
       </q-page-container>

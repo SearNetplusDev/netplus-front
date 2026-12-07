@@ -1,19 +1,8 @@
 import { reactive } from 'vue'
 import { useFields } from 'src/utils/composables/useFields.js'
+import { SUPPORT_TYPES, external } from './useSupportConstants.js'
 
 const { validationRules, createField } = useFields()
-
-export const SUPPORT_TYPES = {
-  INTERNET_INSTALLATION: 1,
-  IPTV_INSTALLATION: 2,
-  INTERNET_SUPPORT: 3,
-  IPTV_SUPPORT: 4,
-  CHANGE_ADDRESS: 5,
-  INTERNET_RENEWAL: 6,
-  IPTV_RENEWAL: 7,
-  UNINSTALLATION: 8,
-  EQUIPMENT_SALE: 9,
-}
 
 // Configuración de campos por tipo
 const FIELD_CONFIG = {
@@ -36,62 +25,55 @@ const FIELD_CONFIG = {
   pricing: ['price'],
 }
 
+const { base, contract, service, pricing } = FIELD_CONFIG
+const T = SUPPORT_TYPES
+
 export const FIELDS_BY_TYPE = {
-  [SUPPORT_TYPES.INTERNET_INSTALLATION]: [
-    ...FIELD_CONFIG.base,
-    ...FIELD_CONFIG.contract,
-    ...FIELD_CONFIG.pricing,
-  ],
-  [SUPPORT_TYPES.IPTV_INSTALLATION]: [
-    ...FIELD_CONFIG.base,
-    ...FIELD_CONFIG.contract,
-    ...FIELD_CONFIG.pricing,
-  ],
-  [SUPPORT_TYPES.INTERNET_SUPPORT]: [...FIELD_CONFIG.base, ...FIELD_CONFIG.service],
-  [SUPPORT_TYPES.IPTV_SUPPORT]: [...FIELD_CONFIG.base, ...FIELD_CONFIG.service],
-  [SUPPORT_TYPES.INTERNET_RENEWAL]: [
-    ...FIELD_CONFIG.base,
-    ...FIELD_CONFIG.service,
-    ...FIELD_CONFIG.contract,
-    ...FIELD_CONFIG.pricing,
-  ],
-  [SUPPORT_TYPES.IPTV_RENEWAL]: [
-    ...FIELD_CONFIG.base,
-    ...FIELD_CONFIG.service,
-    ...FIELD_CONFIG.contract,
-    ...FIELD_CONFIG.pricing,
-  ],
-  [SUPPORT_TYPES.CHANGE_ADDRESS]: [
-    ...FIELD_CONFIG.base,
-    ...FIELD_CONFIG.service,
-    'node',
-    'equipment',
-  ],
-  [SUPPORT_TYPES.EQUIPMENT_SALE]: [...FIELD_CONFIG.base, ...FIELD_CONFIG.service],
-  [SUPPORT_TYPES.UNINSTALLATION]: [...FIELD_CONFIG.base, ...FIELD_CONFIG.service],
+  [T.INTERNET_INSTALLATION]: [...base, ...contract, ...pricing],
+  [T.IPTV_INSTALLATION]: [...base, ...contract, ...pricing],
+  [T.INTERNET_SUPPORT]: [...base, ...service],
+  [T.IPTV_SUPPORT]: [...base, ...service],
+  [T.INTERNET_RENEWAL]: [...base, ...service, ...contract, ...pricing],
+  [T.IPTV_RENEWAL]: [...base, ...service, ...contract, ...pricing],
+  [T.CHANGE_ADDRESS]: [...base, ...service, 'node', 'equipment'],
+  [T.EQUIPMENT_SALE]: [...base, ...service],
+  [T.UNINSTALLATION]: [...base, ...service],
 }
 
-// Definición de campos usando un objeto más compacto
+// Nombre completo del cliente (el soporte devuelve name y surname por separado)
+const clientLabel = (client) => [client?.name, client?.surname].filter(Boolean).join(' ')
+
+// Helpers para definir campos de forma compacta
+const select = (label, options, required = true) => ({ label, type: 'select', required, options })
+const date = (label) => ({ label, type: 'date', required: true })
+const textarea = (label, required = true) => ({ label, type: 'textarea-md', required })
+
 const fieldDefs = {
-  type: ['Tipo de soporte', 'select', true],
-  client: ['Cliente', 'select-filter', true],
-  service: ['Servicio', 'select', true],
-  profile: ['Perfil de navegación', 'select', true],
-  price: ['Costo de instalación', 'select', true],
-  initial_date: ['Fecha de inicio del contrato', 'date', true],
-  final_date: ['Fecha caducidad del contrato', 'date', true],
-  // node: ['Nodo', 'select', false],
-  // equipment: ['Equipo', 'select', false],
-  description: ['Descripción del soporte', 'textarea-md', true],
-  branch: ['Sucursal', 'select', true],
-  technician: ['Técnico', 'select', false],
-  state: ['Departamento', 'select', true],
-  municipality: ['Municipio', 'select', true],
-  district: ['Distrito', 'select', true],
-  status: ['Estado', 'select', true],
-  address: ['Dirección', 'textarea-md', true],
-  solution: ['Solución', 'textarea-md', false],
-  comments: ['Observaciones', 'textarea-md', false],
+  type: select('Tipo de soporte', () => external.types),
+  client: {
+    label: 'Cliente',
+    type: 'select-filter',
+    required: true,
+    options: () => external.filtered_client,
+    optionLabel: clientLabel,
+  },
+  service: select('Servicio', () => external.services),
+  profile: select('Perfil de navegación', () => external.profiles),
+  price: select('Costo de instalación', () => external.price),
+  initial_date: date('Fecha de inicio del contrato'),
+  final_date: date('Fecha caducidad del contrato'),
+  node: select('Nodo', () => external.nodes, false),
+  equipment: select('Equipo', () => external.equipments, false),
+  branch: select('Sucursal', () => external.branches),
+  technician: select('Técnico', () => external.technicians, false),
+  state: select('Departamento', () => external.states),
+  municipality: select('Municipio', () => external.municipalities),
+  district: select('Distrito', () => external.districts),
+  status: select('Estado', () => external.statuses),
+  description: textarea('Descripción del soporte'),
+  address: textarea('Dirección'),
+  solution: textarea('Solución', false),
+  comments: textarea('Observaciones', false),
 }
 
 export const createFieldsForType = (supportType) => {
@@ -99,12 +81,19 @@ export const createFieldsForType = (supportType) => {
   const newFields = {}
 
   fieldsToCreate.forEach((fieldName) => {
-    const [label, type, required, disabled] = fieldDefs[fieldName] || ['', 'text', false, false]
+    const def = fieldDefs[fieldName]
+
+    const config = {}
+    if (def.options) config.options = def.options
+    if (def.optionLabel) config.optionLabel = def.optionLabel
+
     newFields[fieldName] = createField(
-      label,
-      type,
-      required ? [validationRules.select_required] : [],
-      disabled,
+      def.label,
+      def.type,
+      def.required ? [validationRules.select_required] : [],
+      false,
+      '',
+      config,
     )
   })
 
@@ -134,20 +123,4 @@ export const textOrder = ['description', 'address', 'solution', 'comments']
 export const useSupportFields = () => {
   const fields = reactive(createFieldsForType(null))
   return { fields }
-}
-
-export const fieldOptionsMap = {
-  type: 'types',
-  client: 'filtered_client',
-  service: 'services',
-  profile: 'profiles',
-  price: 'price',
-  node: 'nodes',
-  equipment: 'equipments',
-  branch: 'branches',
-  technician: 'technicians',
-  state: 'states',
-  municipality: 'municipalities',
-  district: 'districts',
-  status: 'statuses',
 }

@@ -7,15 +7,28 @@ import {
 } from 'src/utils/composables/useFormHandler.js'
 import { useNotify } from 'src/utils/composables/outsideNotification.js'
 import { useLoading } from 'src/utils/loader.js'
-import { external, loaders, loadDataForEdit } from './useSupportLoaders.js'
-import { createFieldsForType, SUPPORT_TYPES } from './useSupportFields.js'
+import {
+  INSTALLATION_TYPES,
+  TYPES_WITH_NODES,
+  TYPES_WITH_SERVICE,
+  external,
+} from './useSupportConstants.js'
+import { loaders, loadDataForEdit } from './useSupportLoaders.js'
+import { createFieldsForType } from './useSupportFields.js'
 
 const { showNotification } = useNotify()
 const { showLoading, hideLoading } = useLoading()
 
+// Reemplaza los campos reactivos por los del tipo indicado
+const replaceFields = (fields, type) => {
+  const newFields = createFieldsForType(type)
+  Object.keys(fields).forEach((key) => delete fields[key])
+  Object.assign(fields, newFields)
+}
+
 export const useSupportForm = (fields, uiStates, props) => {
   let isLoadingExistingData = false
-  let isLoadingServiceAddress = false
+  let isApplyingAddress = false
 
   const toggleLoading = (loading, title) => {
     uiStates.loading = loading
@@ -23,15 +36,99 @@ export const useSupportForm = (fields, uiStates, props) => {
     loading ? showLoading() : setTimeout(hideLoading, 250)
   }
 
+  // ---------------------------------------------------------------
+  // Direcciones
+  // ---------------------------------------------------------------
+
+  // Aplica una dirección (state/municipality/district/address) a los campos.
+  // La bandera evita que los watchers de ubicación limpien los valores.
+  const applyAddress = async (addr) => {
+    if (!addr) return
+    isApplyingAddress = true
+
+    try {
+      if (addr.state_id) await loaders.loadMunicipalities(addr.state_id)
+      if (addr.municipality_id) await loaders.loadDistricts(addr.municipality_id)
+
+      await nextTick()
+
+      const values = {
+        state: addr.state_id,
+        municipality: addr.municipality_id,
+        district: addr.district_id,
+        address: addr.address,
+      }
+      Object.entries(values).forEach(([key, value]) => {
+        if (fields[key] && value) fields[key].data = value
+      })
+
+      // Deja que los watchers corran (y salgan por la bandera) antes de bajarla
+      await nextTick()
+    } finally {
+      isApplyingAddress = false
+    }
+  }
+
+  // Dirección del servicio (soportes sobre un servicio existente)
+  const loadServiceAddress = async (serviceId) => {
+    try {
+      const { data } = await api.get(`/api/v1/services/${serviceId}/address`)
+      await applyAddress(data.address)
+    } catch (err) {
+      console.error('Error loading service address:', err)
+      showNotification('Error', 'Error al cargar la dirección del servicio', 'red-10')
+    }
+  }
+
+  // Dirección registrada en los datos del cliente
+  const loadClientAddress = async (clientId) => {
+    try {
+      const { data } = await api.post(`/api/v1/clients/addresses/data`, {
+        clientID: clientId,
+        _method: 'POST',
+      })
+      const addresses = data.response || []
+      await applyAddress(addresses.find((a) => a.status_id) ?? addresses[0])
+    } catch (err) {
+      console.error('Error loading client address:', err)
+      showNotification('Error', 'Error al cargar la dirección del cliente', 'red-10')
+    }
+  }
+
+  // Instalación + cliente sin servicios => usar la dirección del cliente
+  const fillInstallationAddress = async (clientId) => {
+    if (!clientId || !INSTALLATION_TYPES.includes(fields.type?.data)) return
+
+    try {
+      if (await loaders.clientHasServices(clientId)) return
+    } catch (err) {
+      console.error('Error checking client services:', err)
+      return
+    }
+
+    await loadClientAddress(clientId)
+  }
+
+  const loadClientBranch = async (clientId) => {
+    try {
+      const { data } = await api.get(`/api/v1/clients/${clientId}/branch`)
+      if (data.branch && fields.branch) {
+        fields.branch.data = data.branch.id
+      }
+    } catch (err) {
+      console.error('Error cargando la sucursal: ', err)
+    }
+  }
+
+  // ---------------------------------------------------------------
+  // Edición / creación
+  // ---------------------------------------------------------------
+
   const populateFields = (data) => {
     isLoadingExistingData = true
 
-    // Primero recrear los campos basados en el tipo de soporte
-    const newFields = createFieldsForType(data.type_id)
-    Object.keys(fields).forEach((key) => delete fields[key])
-    Object.assign(fields, newFields)
+    replaceFields(fields, data.type_id)
 
-    // Mapeo directo de campos simples
     const simpleMappings = {
       type: data.type_id,
       client: data.client_id,
@@ -49,24 +146,16 @@ export const useSupportForm = (fields, uiStates, props) => {
       price: data.price_id,
     }
 
-    // Asignar campos simples
     Object.entries(simpleMappings).forEach(([fieldKey, value]) => {
       if (fields[fieldKey] && value !== undefined && value !== null) {
         fields[fieldKey].data = value
       }
     })
 
-    // Mapeo de campos anidados (details y contract)
     if (data.details) {
-      if (fields.profile && data.details.internet_profile_id) {
-        fields.profile.data = data.details.internet_profile_id
-      }
-      if (fields.profile && data.details.iptv_profile_id) {
-        fields.profile.data = data.details.iptv_profile_id
-      }
-      if (fields.node && data.details.node_id) {
-        fields.node.data = data.details.node_id
-      }
+      const profileId = data.details.internet_profile_id || data.details.iptv_profile_id
+      if (fields.profile && profileId) fields.profile.data = profileId
+      if (fields.node && data.details.node_id) fields.node.data = data.details.node_id
       if (fields.equipment && data.details.equipment_id) {
         fields.equipment.data = data.details.equipment_id
       }
@@ -92,15 +181,11 @@ export const useSupportForm = (fields, uiStates, props) => {
 
     isLoadingExistingData = true
 
-    const newFields = createFieldsForType(type)
-    Object.keys(fields).forEach((key) => delete fields[key])
-    Object.assign(fields, newFields)
-
+    replaceFields(fields, type)
     if (fields.type) fields.type.data = type
 
     await loaders.loadProfiles(type)
-    const needNodes = [1, 2, 5, 6, 7].includes(type)
-    if (needNodes) await loaders.loadNodes()
+    if (TYPES_WITH_NODES.includes(type)) await loaders.loadNodes()
 
     if (client && fields.client) {
       external.filtered_client = [client]
@@ -108,9 +193,11 @@ export const useSupportForm = (fields, uiStates, props) => {
 
       await loadClientBranch(client.id)
 
-      if ([3, 4, 5, 6, 7, 8, 9].includes(type)) {
+      if (TYPES_WITH_SERVICE.includes(type)) {
         await loaders.loadClientServices(client.id)
       }
+
+      await fillInstallationAddress(client.id)
     }
 
     setTimeout(() => {
@@ -152,6 +239,9 @@ export const useSupportForm = (fields, uiStates, props) => {
       const { data } = await api.post(`/api/v1/supports/${isUpdate ? props.id : ''}`, params)
 
       if (data.saved) {
+        // El cliente de la respuesta mantiene visible el label del select
+        if (data.support?.client) external.filtered_client = [data.support.client]
+
         showNotification('Exito', 'Registro almacenado correctamente', 'blue-grey-10')
         uiStates.title = 'Modificar Soporte'
       } else {
@@ -165,87 +255,38 @@ export const useSupportForm = (fields, uiStates, props) => {
     }
   }
 
+  // Búsqueda de clientes. Siempre conserva el cliente ya seleccionado en la
+  // lista; si no, el select pierde la opción y el label desaparece.
   const selectClient = (val, update) => {
+    const selected = external.filtered_client.find((c) => c.id === fields.client?.data)
+
     if (!val || val.length < 4) {
-      update(() => (external.filtered_client = []))
+      update(() => {
+        external.filtered_client = selected ? [selected] : []
+      })
       return
     }
 
     update(async () => {
       try {
         const { data } = await api.post('/api/v1/clients/search/', { client: val })
-        external.filtered_client = data.clients || []
+        const results = data.clients || []
+        const keepSelected = selected && !results.some((c) => c.id === selected.id)
+        external.filtered_client = keepSelected ? [selected, ...results] : results
       } catch (err) {
         showNotification('Error', err.response?.data?.message || 'Error inesperado', 'red-10')
       }
     })
   }
 
-  // Nueva función para cargar la dirección del servicio
-  const loadServiceAddress = async (serviceId) => {
-    try {
-      isLoadingServiceAddress = true
-      const { data } = await api.get(`/api/v1/services/${serviceId}/address`)
+  // ---------------------------------------------------------------
+  // Watchers
+  // ---------------------------------------------------------------
 
-      if (data.address) {
-        // Primero cargar las dependencias de ubicación
-        if (data.address.state_id && fields.state) {
-          // Cargar municipios para el estado
-          await loaders.loadMunicipalities(data.address.state_id)
-
-          if (data.address.municipality_id) {
-            // Cargar distritos para el municipio
-            await loaders.loadDistricts(data.address.municipality_id)
-          }
-        }
-
-        // Esperar a que Vue actualice el DOM antes de asignar valores
-        await nextTick()
-
-        // Asignar todos los valores
-        if (fields.state && data.address.state_id) {
-          fields.state.data = data.address.state_id
-        }
-        if (fields.municipality && data.address.municipality_id) {
-          fields.municipality.data = data.address.municipality_id
-        }
-        if (fields.district && data.address.district_id) {
-          fields.district.data = data.address.district_id
-        }
-        if (fields.address && data.address.address) {
-          fields.address.data = data.address.address
-        }
-
-        // Esperar otro tick para asegurar que todos los valores estén asignados
-        await nextTick()
-      }
-    } catch (err) {
-      console.error('Error loading service address:', err)
-      showNotification('Error', 'Error al cargar la dirección del servicio', 'red-10')
-    } finally {
-      // Pequeño delay antes de restaurar la bandera para evitar race conditions
-      setTimeout(() => {
-        isLoadingServiceAddress = false
-      }, 100)
-    }
-  }
-
-  //  Función para cargar la sucursal del cliente
-  const loadClientBranch = async (clientId) => {
-    try {
-      const { data } = await api.get(`/api/v1/clients/${clientId}/branch`)
-
-      if (data.branch && fields.branch) {
-        fields.branch.data = data.branch.id
-      }
-    } catch (err) {
-      console.error('Error cargando la sucursal: ', err)
-    }
-  }
-
-  // Configurar watchers
   const setupWatchers = () => {
-    // Watcher principal para tipo de soporte
+    const isBusy = () => isLoadingExistingData || isApplyingAddress
+
+    // Tipo de soporte
     watch(
       () => fields.type?.data,
       async (newType, oldType) => {
@@ -257,10 +298,7 @@ export const useSupportForm = (fields, uiStates, props) => {
           currentValues[key] = fields[key]?.data
         })
 
-        // Recrear campos
-        const newFields = createFieldsForType(newType)
-        Object.keys(fields).forEach((key) => delete fields[key])
-        Object.assign(fields, newFields)
+        replaceFields(fields, newType)
 
         // Restaurar valores donde sea posible
         Object.keys(currentValues).forEach((key) => {
@@ -269,26 +307,31 @@ export const useSupportForm = (fields, uiStates, props) => {
           }
         })
 
-        // Cargar datos dependientes
-        external.profiles = external.nodes = external.equipments = external.services = []
-        await loaders.loadProfiles(newType)
+        external.profiles = []
+        external.nodes = []
+        external.equipments = []
+        external.services = []
 
-        const needsNodes = [1, 2, 5, 6, 7].includes(newType)
-        if (needsNodes) await loaders.loadNodes()
+        await loaders.loadProfiles(newType)
+        if (TYPES_WITH_NODES.includes(newType)) await loaders.loadNodes()
+
+        const clientId = fields.client?.data
+        if (clientId) {
+          if (TYPES_WITH_SERVICE.includes(newType)) await loaders.loadClientServices(clientId)
+          await fillInstallationAddress(clientId)
+        }
       },
-      { immediate: false },
     )
 
-    // Helper para crear watchers
+    // Helper para watchers de selects dependientes
     const createWatcher = (fieldName, loadFn, clearFields = []) => {
       watch(
         () => fields[fieldName]?.data,
         async (newVal, oldVal) => {
-          if (newVal === oldVal || isLoadingExistingData || isLoadingServiceAddress) return
+          if (newVal === oldVal || isBusy()) return
           if (newVal) await loadFn(newVal)
           clearFields.forEach((field) => fields[field] && (fields[field].data = null))
         },
-        { immediate: false },
       )
     }
 
@@ -296,48 +339,38 @@ export const useSupportForm = (fields, uiStates, props) => {
     createWatcher('state', loaders.loadMunicipalities, ['municipality', 'district'])
     createWatcher('municipality', loaders.loadDistricts, ['district'])
 
-    // Watcher especial para cliente
+    // Cliente
     watch(
       () => fields.client?.data,
       async (newClient, oldClient) => {
-        if (newClient === oldClient || isLoadingExistingData || isLoadingServiceAddress) return
+        if (newClient === oldClient || isBusy()) return
 
         if (newClient) {
-          // Cargar sucursal del cliente
           await loadClientBranch(newClient)
 
-          // Cargar servicios si el tipo de soporte lo requiere
-          if ([3, 4, 5, 6, 7, 8, 9].includes(fields.type?.data)) {
+          if (TYPES_WITH_SERVICE.includes(fields.type?.data)) {
             await loaders.loadClientServices(newClient)
           }
+
+          await fillInstallationAddress(newClient)
+        } else {
+          external.services = []
         }
+
         if (fields.service) fields.service.data = null
       },
-      { immediate: false },
     )
 
-    // Watcher para servicio - cargar dirección automáticamente
+    // Servicio: dirección automática
     watch(
       () => fields.service?.data,
       async (newService, oldService) => {
-        if (newService === oldService || isLoadingExistingData || isLoadingServiceAddress) return
+        if (newService === oldService || isBusy()) return
 
-        // Solo cargar dirección para tipos de soporte que requieren servicio
-        const serviceRequiredTypes = [
-          SUPPORT_TYPES.INTERNET_SUPPORT, // 3
-          SUPPORT_TYPES.IPTV_SUPPORT, // 4
-          SUPPORT_TYPES.CHANGE_ADDRESS, // 5
-          SUPPORT_TYPES.INTERNET_RENEWAL, // 6
-          SUPPORT_TYPES.IPTV_RENEWAL, // 7
-          SUPPORT_TYPES.UNINSTALLATION, // 8
-          SUPPORT_TYPES.EQUIPMENT_SALE, // 9
-        ]
-
-        if (newService && serviceRequiredTypes.includes(fields.type?.data)) {
+        if (newService && TYPES_WITH_SERVICE.includes(fields.type?.data)) {
           await loadServiceAddress(newService)
         }
       },
-      { immediate: false },
     )
   }
 
@@ -350,6 +383,7 @@ export const useSupportForm = (fields, uiStates, props) => {
     populateFields,
     presetForCreate,
     loadServiceAddress,
+    loadClientAddress,
     loadClientBranch,
   }
 }
