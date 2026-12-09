@@ -1,5 +1,5 @@
 <script setup>
-import { reactive, onMounted, ref } from 'vue'
+import { reactive, onMounted, ref, computed } from 'vue'
 import { getSupportData } from 'src/utils/composables/getData.js'
 import { useNotifications } from 'src/utils/notification.js'
 import { useClipboard } from 'src/utils/clipboard.js'
@@ -42,7 +42,7 @@ const { copy } = useClipboard()
 const { state: uiStates, setTitle } = useFormState()
 const { devices, setDevices } = useDeviceManagement()
 const { fetchSupportData, saveSupportData /*, deleteDevice*/ } = useSupportData()
-const { fields, mapSupportToFields, updateConditionalRules } = useSupportFields()
+const { fields, showSignal, mapSupportToFields, updateConditionalRules } = useSupportFields()
 const { normalFields, textAreaFields } = useFieldFilters(fields)
 const { onNodeChange, onStateChange, onMunicipalityChange, loadAllLocationData } = useLocationData(
   fields,
@@ -59,6 +59,13 @@ const { handleSelectChange } = useSelectHandler(fields, {
 // =====  States  =====
 const support = reactive({ data: {} })
 const deleteProps = ref({})
+
+// Oculta el campo señal cuando el tipo de soporte no la requiere.
+const visibleNormalFields = computed(() =>
+  Object.fromEntries(
+    Object.entries(normalFields.value).filter(([key]) => key !== 'signal' || showSignal.value),
+  ),
+)
 
 // =====  Methods =====
 const getData = async () => {
@@ -181,7 +188,7 @@ onMounted(async () => {
               <div class="row wrap full-width justify-start items-center content-start">
                 <div
                   class="col-xs-12 col-sm-12 col-md-4 col-lg-3 q-pa-sm"
-                  v-for="(field, index) in normalFields"
+                  v-for="(field, index) in visibleNormalFields"
                   :key="index"
                 >
                   <template v-if="field.type === 'select'">
@@ -223,6 +230,7 @@ onMounted(async () => {
                       :error="field.error"
                       :error-message="field['error-message']"
                       :disable="field.disabled || uiStates.loading"
+                      :mask="field.mask"
                     />
                   </template>
 

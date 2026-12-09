@@ -1,6 +1,7 @@
-import { reactive } from 'vue'
+import { reactive, computed } from 'vue'
 import { useFields } from 'src/utils/composables/useFields.js'
 
+const SIGNAL_SUPPORT_TYPE_IDS = [1, 2, 3, 4, 5, 6, 7]
 export const useSupportFields = () => {
   const { validationRules, createField } = useFields()
 
@@ -28,7 +29,16 @@ export const useSupportFields = () => {
     longitude: createField('Longitud', 'text', []),
     status: createField('Estado', 'select', [validationRules.select_required]),
     technician: createField('Técnico asignado', 'select', [validationRules.select_required], true),
+    signal: createField(
+      'Señal CPE',
+      'text',
+      [validationRules.text_required, validationRules.cpe_signal],
+      false,
+      '-##/-##',
+    ),
   })
+
+  const showSignal = computed(() => SIGNAL_SUPPORT_TYPE_IDS.includes(fields.type.data))
 
   const updateConditionalRules = (statusId, statusOptions = []) => {
     const selectedStatus = statusOptions.find((s) => s.id === statusId)
@@ -54,6 +64,7 @@ export const useSupportFields = () => {
     fields.service.data = support.service_id
     fields.node.data = support.service?.node_id
     fields.equipment.data = support.service?.equipment_id
+    fields.signal.data = support.signal
     fields.description.data = support.description
     fields.branch.data = support.branch_id
     fields.state.data = support.state_id
@@ -81,5 +92,5 @@ export const useSupportFields = () => {
     })
   }
 
-  return { fields, mapSupportToFields, resetFields, updateConditionalRules }
+  return { fields, showSignal, mapSupportToFields, resetFields, updateConditionalRules }
 }
