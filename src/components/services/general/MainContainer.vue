@@ -10,6 +10,10 @@ const EquipmentDataTable = defineAsyncComponent(
   () => import('components/services/equipments/EquipmentDataTable.vue'),
 )
 const IPTVDataTable = defineAsyncComponent(() => import('components/services/iptv/DataTable.vue'))
+const SignalHistory = defineAsyncComponent(
+  () => import('components/services/signals/SignalHistory.vue'),
+)
+
 const props = defineProps({
   data: Object,
   showDrawer: { type: Boolean, default: true },
@@ -23,7 +27,8 @@ const menu = reactive([
   { id: 2, icon: 'mdi-cloud-key', label: 'Credenciales de internet', state: false },
   { id: 3, icon: 'mdi-router-wireless', label: 'Equipos instalados', state: false },
   { id: 4, icon: 'mdi-set-top-box', label: 'Información STB', state: false },
-  { id: 5, icon: 'add', label: 'Nuevo servicio', state: false },
+  { id: 5, icon: 'mdi-signal-variant', label: 'Historial de señales', state: false },
+  { id: 6, icon: 'add', label: 'Nuevo servicio', state: false },
 ])
 const emit = defineEmits(['service-updated'])
 const createNewServiceObject = () => ({
@@ -40,7 +45,7 @@ const updateCurrentService = () => {
 }
 const setMenu = (itm) => {
   menu.forEach((el) => (el.state = el.id === itm))
-  if (itm === 5) {
+  if (itm === 6) {
     isNewService.value = true
     currentService.value = createNewServiceObject()
   } else {
@@ -124,6 +129,10 @@ onMounted(() => {
       </q-card-section>
 
       <q-card-section v-if="menu[4].state">
+        <SignalHistory :service="currentService.id" />
+      </q-card-section>
+
+      <q-card-section v-if="menu[5].state">
         <GeneralitiesForm :service="currentService" @record-created="handleRecordCreated" />
       </q-card-section>
     </q-card>
